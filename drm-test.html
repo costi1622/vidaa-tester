@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://ajax.googleapis.com; style-src 'unsafe-inline'; connect-src https://storage.googleapis.com https://cwip-shaka-proxy.appspot.com; media-src blob: https://storage.googleapis.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>VIDAA Tester 2.0</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101c2a;color:#ecf5ff;font:18px Arial,sans-serif}main{max-width:1220px;margin:auto;padding:20px 24px}header{padding-bottom:14px;border-bottom:1px solid #3b5267;margin-bottom:16px}h1{font-size:30px;margin:0 0 6px}h2{font-size:22px;margin:0 0 12px}.muted{color:#aabed2;font-size:15px;line-height:1.4}.layout{display:table;width:100%;table-layout:fixed}.left,.right{display:table-cell;vertical-align:top}.left{width:53%;padding-right:14px}.panel{padding:16px;border:1px solid #38516a;border-radius:12px;background:#1a2c3e;margin-bottom:14px}video{display:block;width:100%;height:230px;background:#070a0f}button,a{font: bold 18px Arial,sans-serif;border:2px solid #57728d;background:#27435c;color:#fff;border-radius:7px;display:inline-block;padding:11px 12px;margin:6px 6px 2px 0;text-decoration:none;cursor:pointer}button:focus,a:focus{outline:3px solid #62eace;background:#14685d}button:disabled{opacity:.5}.line{padding:10px 0;border-bottom:1px solid #3c5267;line-height:1.3}.result{float:right;font-weight:bold;margin-left:12px}.yes{color:#75edbe}.no{color:#ffb1a3}.wait{color:#ffdc91}.log{height:185px;overflow:auto;background:#0e1925;border:1px solid #39526d;border-radius:7px;padding:10px;font:15px monospace;white-space:pre-wrap;word-wrap:break-word;margin:12px 0 0}.notice{font-size:15px;color:#b8cadb;margin:10px 0 0;line-height:1.4}#runtime{font-size:15px;margin-top:8px;word-break:break-word}p{margin:9px 0}#status{padding:9px 11px;background:#0f2030;border-radius:6px;margin-top:8px;font-size:16px;min-height:40px}footer{font-size:14px;color:#b8cadb}@media(max-width:800px){.left,.right{display:block;width:100%;padding-right:0}main{padding:14px}}
+</style>
+</head>
+<body><main>
+<header><h1>VIDAA Tester 2.0 — Streaming si Widevine</h1><div class="muted">Hisense 50A7300F &nbsp; | &nbsp; Test public, fara cont si fara autentificare</div></header>
+<noscript><div class="panel">JavaScript nu ruleaza. Fotografiaza acest ecran.</div></noscript>
+<div class="layout"><div class="left">
+<section class="panel"><h2>Player de test</h2><video id="video" controls playsinline preload="none"></video>
+<button id="clear" type="button">1. Test DASH clar</button><button id="drm" type="button">2. Test Widevine</button>
+<button id="pause" type="button">Play / Pauza</button><button id="stop" type="button">Opreste</button>
+<div id="status">Alege un test. Videoclipurile sunt demonstratii publice Shaka.</div>
+<p class="notice">Testul Widevine trimite cererea DRM normala catre serverul demonstrativ Google. Nu foloseste Crunchyroll, parole sau conturi.</p>
+</section>
+</div><div class="right">
+<section class="panel"><h2>Rezultate pe etape</h2>
+<div class="line">Pagina / HTTPS <span id="https" class="result wait">Verificare</span></div>
+<div class="line">MSE H.264 / AAC <span id="mse" class="result wait">Verificare</span></div>
+<div class="line">Widevine API / sesiune <span id="eme" class="result wait">Neinceput</span></div>
+<div class="line">Biblioteca Shaka <span id="lib" class="result wait">Neinceput</span></div>
+<div class="line">DASH fara criptare <span id="dash" class="result wait">Neinceput</span></div>
+<div class="line">Licenta Widevine <span id="license" class="result wait">Neinceput</span></div>
+<div class="line">Redare Widevine <span id="protected" class="result wait">Neinceput</span></div>
+<button id="probe" type="button">Verifica CDM</button><button id="resetlog" type="button">Sterge jurnal</button>
+<pre class="log" id="log" aria-live="polite">Pagina HTML s-a incarcat.</pre>
+<div id="runtime"></div>
+</section></div></div>
+<footer>Biblioteca Shaka 3.3.19 se incarca doar la pornirea unui test, de la Google Hosted Libraries. Rezultatele raman aici. Fotografiaza ecranul si jurnalul.</footer>
+</main>
+<script>
+(function(){
+"use strict";
+var d=document,w=window,v=d.getElementById('video'),player=null,mode=null,seq=0,busy=false,libPromise=null,timer=null,played=false,licenseReply=false,lastTime=0;
+var clearUri='https://storage.googleapis.com/shaka-demo-assets/angel-one/dash.mpd';
+var drmUri='https://storage.googleapis.com/shaka-demo-assets/sintel-widevine/dash.mpd';
+var licUri='https://cwip-shaka-proxy.appspot.com/no_auth';
+var libUri='https://ajax.googleapis.com/ajax/libs/shaka-player/3.3.19/shaka-player.compiled.js';
+function el(id){return d.getElementById(id);}
+function text(id,s){el(id).textContent=s;}
+function label(id,s,c){var a=el(id);a.textContent=s;a.className='result '+c;}
+function log(s){var a=el('log'),lines=(a.textContent+'\n'+new Date().toLocaleTimeString()+' '+s).split('\n');a.textContent=lines.slice(-45).join('\n');a.scrollTop=a.scrollHeight;}
+function status(s){text('status',s);log(s);}
+function errName(e){return e&&e.code!==undefined?'Shaka '+e.code+' (categoria '+e.category+')':String(e&&e.name||'Eroare');}
+function guard(id){return id===seq;}
+function pendingState(s){busy=s;el('clear').disabled=s;el('drm').disabled=s;el('probe').disabled=s;}
+function stopTimer(){if(timer){clearTimeout(timer);timer=null;}}
+function finish(id){if(!guard(id))return;stopTimer();pendingState(false);}
+function fail(id,e){if(!guard(id))return;var name=errName(e);if(mode==='drm')label('protected',name,'no');else if(mode==='clear')label('dash',name,'no');status('Test oprit: '+name);finish(id);}
+function withTimeout(p,ms,name){return new Promise(function(resolve,reject){var tt=setTimeout(function(){reject(new Error(name));},ms);Promise.resolve(p).then(function(x){clearTimeout(tt);resolve(x);},function(e){clearTimeout(tt);reject(e);});});}
+function loadLib(){if(w.shaka&&w.shaka.Player)return Promise.resolve(w.shaka);if(libPromise)return libPromise;label('lib','Se incarca','wait');log('Solicitare Shaka 3.3.19 de la Google');libPromise=new Promise(function(resolve,reject){var script=d.createElement('script'),done=false,t=setTimeout(function(){end(false,'CDN timeout');},15000);function end(ok,msg){if(done)return;done=true;clearTimeout(t);if(ok&&w.shaka&&w.shaka.Player){label('lib','3.3.19 incarcat','yes');log('Biblioteca incarcata');resolve(w.shaka);}else{label('lib',msg||'Biblioteca indisponibila','no');log(msg||'Script indisponibil');reject(new Error(msg||'Script indisponibil'));}}script.src=libUri;script.onload=function(){end(true,'Script descarcat; API absent');};script.onerror=function(){end(false,'CDN / script blocat');};d.head.appendChild(script);});libPromise.catch(function(){libPromise=null;});return libPromise;}
+function destroyPlayer(){var old=player;player=null;v.pause();if(old){try{return withTimeout(old.destroy(),5000,'Oprire player timeout').catch(function(){log('Oprire player incompleta');});}catch(e){log('Oprire player incompleta');}}return Promise.resolve();}
+function probe(){pendingState(true);label('eme','Se verifica','wait');if(!navigator.requestMediaKeySystemAccess){label('eme','API absent','no');pendingState(false);return;}var config=[{initDataTypes:['cenc'],videoCapabilities:[{contentType:'video/mp4; codecs="avc1.42E01E"'}],audioCapabilities:[{contentType:'audio/mp4; codecs="mp4a.40.2"'}]}];withTimeout(navigator.requestMediaKeySystemAccess('com.widevine.alpha',config).then(function(access){log('Widevine: acces acceptat');return access.createMediaKeys();}).then(function(keys){var session=keys.createSession('temporary');log('Widevine: sesiune temporara creata (fara licenta)');try{session.close().catch(function(){});}catch(e){}return true;}),12000,'CDM timeout').then(function(){label('eme','CDM creat','yes');pendingState(false);},function(e){label('eme',e.name||'Eroare','no');log('CDM: '+e.name+' '+(e.message||''));pendingState(false);});}
+function start(kind){if(busy)return;seq++;var id=seq;mode=kind;played=false;licenseReply=false;lastTime=0;pendingState(true);stopTimer();if(kind==='clear'){label('dash','In curs','wait');}else{label('license','In asteptare','wait');label('protected','In curs','wait');}status(kind==='clear'?'Pornesc DASH fara DRM...':'Pornesc DASH cu Widevine...');timer=setTimeout(function(){if(!guard(id)||!busy)return;status('Timeout: nu s-a confirmat redarea in 60 secunde.');if(kind==='drm')label('protected','Timeout','no');else label('dash','Timeout','no');seq++;mode=null;finish(seq);destroyPlayer();},60000);
+destroyPlayer().then(function(){if(!guard(id))return null;return loadLib();}).then(function(shaka){if(!guard(id)||!shaka)return;shaka.polyfill.installAll();if(!shaka.Player.isBrowserSupported())throw new Error('Shaka browser nesuportat');log('Shaka: browser acceptat');player=new shaka.Player(v);var p=player;p.addEventListener('error',function(event){if(guard(id))fail(id,event.detail||event);});p.addEventListener('buffering',function(event){if(guard(id))log(event.buffering?'Buffering':'Buffering incheiat');});p.configure({abr:{enabled:false},restrictions:{maxHeight:720,maxWidth:1280},streaming:{retryParameters:{maxAttempts:2}},manifest:{retryParameters:{maxAttempts:2}},drm:{retryParameters:{maxAttempts:2}}});if(kind==='drm')p.configure({drm:{servers:{'com.widevine.alpha':licUri}}});var net=p.getNetworkingEngine();var types=shaka.net.NetworkingEngine.RequestType;net.registerRequestFilter(function(type){if(!guard(id))return;if(type===types.MANIFEST)log('Cerere manifest DASH');if(type===types.LICENSE){label('license','Cerere trimisa','wait');log('Cerere licenta demo');}});net.registerResponseFilter(function(type){if(!guard(id))return;if(type===types.MANIFEST)log('Manifest primit');if(type===types.LICENSE){licenseReply=true;label('license','Raspuns primit','yes');log('Raspuns server licenta primit');}});return p.load(kind==='clear'?clearUri:drmUri).then(function(){if(!guard(id))return;status('Manifest incarcat. Pornesc video...');try{var x=v.play();if(x&&x.catch)x.catch(function(e){if(guard(id)){log('Play: '+e.name+'; apasa Play / Pauza');text('status','Apasa Play / Pauza pentru redare');}});}catch(e){log('Play: '+e.name);}});}).catch(function(e){if(guard(id)){log(e.message||errName(e));fail(id,e);}});}
+v.addEventListener('timeupdate',function(){if(!mode||!player)return;if(v.currentTime>lastTime&&v.currentTime>0.6&&!v.paused&&v.videoWidth>0){if(!played){played=true;var s='Redare confirmata: '+v.videoWidth+' x '+v.videoHeight;status(s);if(mode==='clear')label('dash','REDA','yes');else if(licenseReply)label('protected','REDA','yes');else{label('protected','REDA; licenta neconfirmata','wait');log('Redare observata, dar fara eveniment de raspuns licenta.');}finish(seq);}else if(mode==='drm'&&licenseReply&&v.currentTime>lastTime){label('protected','REDA','yes');}}lastTime=v.currentTime;});
+v.addEventListener('error',function(){if(mode&&player){log('HTMLMediaElement error '+(v.error?v.error.code:'?'));}});
+el('clear').onclick=function(){start('clear');};el('drm').onclick=function(){start('drm');};el('probe').onclick=probe;el('pause').onclick=function(){try{if(v.paused){var p=v.play();if(p&&p.catch)p.catch(function(e){log(e.name);});}else v.pause();}catch(e){log(e.name);}};el('stop').onclick=function(){seq++;mode=null;stopTimer();pendingState(true);destroyPlayer().then(function(){pendingState(false);status('Oprit. Alege un test.');});};el('resetlog').onclick=function(){text('log','Jurnal golit.');};
+w.addEventListener('error',function(e){log('JS: '+(e.message||'eroare script'));});
+d.addEventListener('keydown',function(e){var code=e.keyCode;if(code<37||code>40||d.activeElement===v)return;var items=d.querySelectorAll('button'),a=d.activeElement;if(!a||a===d.body){items[0].focus();e.preventDefault();return;}var r=a.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,best=null,score=1e9;for(var i=0;i<items.length;i++){var b=items[i];if(b===a||b.disabled)continue;var rr=b.getBoundingClientRect(),dx=rr.left+rr.width/2-x,dy=rr.top+rr.height/2-y,f=code===37?-dx:code===39?dx:code===38?-dy:dy,side=(code===37||code===39)?Math.abs(dy):Math.abs(dx);if(f>3&&f+side*2<score){score=f+side*2;best=b;}}if(best){best.focus();e.preventDefault();}});
+label('https',location.protocol==='https:'?'HTTPS OK':'Nu este HTTPS',location.protocol==='https:'?'yes':'no');var M=w.MediaSource||w.WebKitMediaSource;try{var m=M&&M.isTypeSupported&&M.isTypeSupported('video/mp4; codecs="avc1.42E01E"')&&M.isTypeSupported('audio/mp4; codecs="mp4a.40.2"');label('mse',m?'API acceptat':'Nesuportat',m?'yes':'no');}catch(e){label('mse','Eroare','no');}
+text('runtime','Browser: '+navigator.userAgent+' | '+w.innerWidth+' x '+w.innerHeight);log('JavaScript initializat cu succes');el('clear').focus();
+})();
+</script>
+</body></html>
